@@ -6,11 +6,14 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.personal.daymoney.AppContainer
 import com.personal.daymoney.data.local.entity.BillEntity
+import com.personal.daymoney.data.local.entity.CategoryEntity
 import com.personal.daymoney.data.local.entity.TaskEntity
 import com.personal.daymoney.data.local.entity.TransactionEntity
 import com.personal.daymoney.domain.model.AppPreferences
 import com.personal.daymoney.domain.model.BillAmountType
+import com.personal.daymoney.domain.model.BillStatus
 import com.personal.daymoney.domain.model.DayCalendarSummary
+import com.personal.daymoney.domain.model.MonthlyCircleStats
 import com.personal.daymoney.domain.model.MonthlyMoneySummary
 import com.personal.daymoney.domain.model.RepeatRule
 import com.personal.daymoney.domain.model.ResolvedBill
@@ -51,6 +54,13 @@ class DayMoneyViewModel(
 
     private val _moneyMonth = MutableStateFlow(YearMonth.now())
     val moneyMonth: StateFlow<YearMonth> = _moneyMonth.asStateFlow()
+
+    val allCategories: StateFlow<List<CategoryEntity>> = container.moneyRepository.observeAllCategories()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList()
+        )
 
     val monthSummaries: StateFlow<Map<LocalDate, DayCalendarSummary>> = _calendarMonth
         .flatMapLatest { month -> container.calendarRepository.observeMonthSummaries(month) }
@@ -104,6 +114,17 @@ class DayMoneyViewModel(
             )
         )
 
+    val monthlyCircleStatsList: StateFlow<List<MonthlyCircleStats>> = _moneyMonth
+        .flatMapLatest { month ->
+            val refMonth = maxOf(YearMonth.now(), month)
+            container.moneyRepository.observeAllMonthlyCircleStats(refMonth)
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList()
+        )
+
     val allBills: StateFlow<List<BillEntity>> = container.moneyRepository.observeAllBills()
         .stateIn(
             scope = viewModelScope,
@@ -145,6 +166,52 @@ class DayMoneyViewModel(
 
     fun selectMoneyMonth(yearMonth: YearMonth) {
         _moneyMonth.value = yearMonth
+    }
+
+    // Category CRUD actions
+    fun saveCategory(
+        existingId: Long = 0L,
+        name: String,
+        colorHex: String,
+        defaultRecurrence: RepeatRule = RepeatRule.NONE,
+        defaultCustomIntervalDays: Int? = null,
+        onSavedId: ((Long) -> Unit)? = null
+    ) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            val savedId = container.moneyRepository.saveCategory(
+                CategoryEntity(
+                    id = existingId,
+                    name = trimmed,
+                    colorHex = colorHex,
+                    defaultRecurrence = defaultRecurrence,
+                    defaultCustomIntervalDays = defaultCustomIntervalDays
+                )
+            )
+            onSavedId?.invoke(savedId)
+        }
+    }
+
+    fun deleteCategory(categoryId: Long) {
+        viewModelScope.launch {
+            container.moneyRepository.deleteCategory(categoryId)
+        }
+    }
+
+    // Carryover ("Rest from Previous Month") explicit toggle
+    fun setCarryoverIntoMonth(
+        targetMonth: YearMonth,
+        enabled: Boolean,
+        carryoverAmount: Double
+    ) {
+        viewModelScope.launch {
+            container.moneyRepository.setCarryoverIntoMonth(
+                targetMonth = targetMonth,
+                enabled = enabled,
+                carryoverAmount = carryoverAmount
+            )
+        }
     }
 
     // Task actions
@@ -218,6 +285,7 @@ class DayMoneyViewModel(
         amountType: BillAmountType,
         amountMin: Double,
         amountMax: Double,
+        categoryId: Long?,
         recurrenceRule: RepeatRule,
         customIntervalDays: Int?,
         notifyEnabled: Boolean,
@@ -246,7 +314,8 @@ class DayMoneyViewModel(
                     maxOf(amountMin, amountMax).coerceAtLeast(0.0)
                 },
                 actualPaid = existingBill?.actualPaid,
-                status = existingBill?.status ?: com.personal.daymoney.domain.model.BillStatus.PENDING,
+                status = existingBill?.status ?: BillStatus.PENDING,
+                categoryId = categoryId,
                 recurrenceRule = recurrenceRule,
                 customIntervalDays = if (recurrenceRule == RepeatRule.CUSTOM) {
                     (customIntervalDays ?: 30).coerceAtLeast(1)
@@ -288,13 +357,6 @@ class DayMoneyViewModel(
         }
     }
 
-    fun addStarterExampleBills() {
-        viewModelScope.launch {
-            container.moneyRepository.addStarterExampleBills(_moneyMonth.value)
-            BillReminderWorker.runImmediateCheck(appContext)
-        }
-    }
-
     // Transaction actions
     fun saveTransaction(
         existingId: Long = 0L,
@@ -302,6 +364,7 @@ class DayMoneyViewModel(
         amount: Double,
         date: LocalDate,
         linkedBillId: Long?,
+        categoryId: Long?,
         description: String
     ) {
         if (amount <= 0.0) return
@@ -316,6 +379,7 @@ class DayMoneyViewModel(
                     amount = amount,
                     dateEpochDay = date.toEpochDay(),
                     linkedBillId = linkedBillId,
+                    categoryId = if (type == TransactionType.EXPENSE) categoryId else null,
                     description = cleanDesc
                 )
             )

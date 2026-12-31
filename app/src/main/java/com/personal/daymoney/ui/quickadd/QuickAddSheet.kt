@@ -1,7 +1,8 @@
 package com.personal.daymoney.ui.quickadd
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -12,14 +13,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccessTime
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
@@ -53,9 +58,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.personal.daymoney.data.local.entity.BillEntity
+import com.personal.daymoney.data.local.entity.CategoryEntity
 import com.personal.daymoney.data.local.entity.TransactionEntity
 import com.personal.daymoney.domain.model.AppPreferences
 import com.personal.daymoney.domain.model.BillAmountType
@@ -63,6 +70,8 @@ import com.personal.daymoney.domain.model.QuickAddTab
 import com.personal.daymoney.domain.model.RepeatRule
 import com.personal.daymoney.domain.model.ResolvedTask
 import com.personal.daymoney.domain.model.TransactionType
+import com.personal.daymoney.ui.categories.CategoryEditorDialog
+import com.personal.daymoney.ui.components.ColorUtils
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -86,7 +95,15 @@ fun QuickAddSheet(
     target: QuickAddEditTarget,
     preferences: AppPreferences,
     availableBills: List<BillEntity>,
+    availableCategories: List<CategoryEntity>,
     onDismiss: () -> Unit,
+    onCreateCategoryInline: (
+        name: String,
+        colorHex: String,
+        defaultRecurrence: RepeatRule,
+        defaultCustomIntervalDays: Int?,
+        onCreatedId: (Long) -> Unit
+    ) -> Unit,
     onSaveTask: (
         existingId: Long,
         title: String,
@@ -110,6 +127,7 @@ fun QuickAddSheet(
         amountType: BillAmountType,
         amountMin: Double,
         amountMax: Double,
+        categoryId: Long?,
         recurrenceRule: RepeatRule,
         customIntervalDays: Int?,
         notifyEnabled: Boolean,
@@ -122,6 +140,7 @@ fun QuickAddSheet(
         amount: Double,
         date: LocalDate,
         linkedBillId: Long?,
+        categoryId: Long?,
         description: String
     ) -> Unit,
     onDeleteTransaction: (Long) -> Unit
@@ -151,6 +170,9 @@ fun QuickAddSheet(
     var selectedDate by remember(target) { mutableStateOf(initialDate) }
     var showDatePicker by remember { mutableStateOf(false) }
 
+    // Inline Category Creation Dialog
+    var showInlineCategoryDialog by remember { mutableStateOf(false) }
+
     // Task state
     val editingTask = (target as? QuickAddEditTarget.EditTask)?.task
     var taskTitle by remember(target) { mutableStateOf(editingTask?.title ?: "") }
@@ -176,6 +198,7 @@ fun QuickAddSheet(
     // Bill state
     val editingBill = (target as? QuickAddEditTarget.EditBill)?.bill
     var billTitle by remember(target) { mutableStateOf(editingBill?.title ?: "") }
+    var billCategoryId by remember(target) { mutableStateOf<Long?>(editingBill?.categoryId) }
     var billDescription by remember(target) { mutableStateOf(editingBill?.description ?: "") }
     var billDueDayText by remember(target) {
         mutableStateOf((editingBill?.dueDayOfMonth ?: initialDate.dayOfMonth).toString())
@@ -207,6 +230,7 @@ fun QuickAddSheet(
     var txAmountText by remember(target) {
         mutableStateOf(editingTx?.amount?.let { trimTrailingZero(it) } ?: "")
     }
+    var txCategoryId by remember(target) { mutableStateOf<Long?>(editingTx?.categoryId) }
     var txDescription by remember(target) { mutableStateOf(editingTx?.description ?: "") }
     var txLinkedBillId by remember(target) { mutableStateOf<Long?>(editingTx?.linkedBillId) }
     var billDropdownExpanded by remember { mutableStateOf(false) }
@@ -239,7 +263,6 @@ fun QuickAddSheet(
                 style = MaterialTheme.typography.titleLarge
             )
 
-            // Unified 4-way Toggle (or Income/Expense switcher when editing a transaction)
             val tabsToShow = when (target) {
                 is QuickAddEditTarget.CreateNew -> QuickAddTab.entries
                 is QuickAddEditTarget.EditTransaction -> listOf(QuickAddTab.INCOME, QuickAddTab.EXPENSE)
@@ -264,7 +287,7 @@ fun QuickAddSheet(
                 }
             }
 
-            // Shared Date Selector Card
+            // Shared Date Selector
             OutlinedButton(
                 onClick = { showDatePicker = true },
                 modifier = Modifier.fillMaxWidth()
@@ -412,6 +435,25 @@ fun QuickAddSheet(
                 }
 
                 QuickAddTab.BILL -> {
+                    // Reusable Categories Picker + Inline Create
+                    CategoryPickerSection(
+                        categories = availableCategories,
+                        selectedCategoryId = billCategoryId,
+                        onSelectCategory = { pickedCat ->
+                            billCategoryId = pickedCat?.id
+                            if (pickedCat != null && !isEditing) {
+                                if (billTitle.isBlank()) {
+                                    billTitle = pickedCat.name
+                                }
+                                billRecurrence = pickedCat.defaultRecurrence
+                                pickedCat.defaultCustomIntervalDays?.let {
+                                    billCustomIntervalText = it.toString()
+                                }
+                            }
+                        },
+                        onAddNewCategoryClick = { showInlineCategoryDialog = true }
+                    )
+
                     OutlinedTextField(
                         value = billTitle,
                         onValueChange = {
@@ -419,7 +461,7 @@ fun QuickAddSheet(
                             validationError = null
                         },
                         label = { Text("Bill Title") },
-                        placeholder = { Text("e.g., Room Rent, Electricity") },
+                        placeholder = { Text("e.g., Room Rent, Electricity, Internet") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -493,12 +535,13 @@ fun QuickAddSheet(
                             RepeatRule.MONTHLY,
                             RepeatRule.NONE,
                             RepeatRule.WEEKLY,
+                            RepeatRule.DAILY,
                             RepeatRule.CUSTOM
                         ).forEach { rule ->
                             FilterChip(
                                 selected = billRecurrence == rule,
                                 onClick = { billRecurrence = rule },
-                                label = { Text(rule.label) }
+                                label = { Text(rule.categoryLabel) }
                             )
                         }
                     }
@@ -527,7 +570,8 @@ fun QuickAddSheet(
                     OutlinedTextField(
                         value = billDescription,
                         onValueChange = { billDescription = it },
-                        label = { Text("Notes / Payment Info (optional)") },
+                        label = { Text("Description / Notes") },
+                        placeholder = { Text("e.g., Condo lease or meter account note") },
                         minLines = 2,
                         maxLines = 3,
                         modifier = Modifier.fillMaxWidth()
@@ -577,6 +621,18 @@ fun QuickAddSheet(
 
                 QuickAddTab.INCOME, QuickAddTab.EXPENSE -> {
                     val isIncome = selectedTab == QuickAddTab.INCOME
+
+                    if (!isIncome) {
+                        CategoryPickerSection(
+                            categories = availableCategories,
+                            selectedCategoryId = txCategoryId,
+                            onSelectCategory = { pickedCat ->
+                                txCategoryId = pickedCat?.id
+                            },
+                            onAddNewCategoryClick = { showInlineCategoryDialog = true }
+                        )
+                    }
+
                     OutlinedTextField(
                         value = txAmountText,
                         onValueChange = {
@@ -605,7 +661,7 @@ fun QuickAddSheet(
                         placeholder = {
                             Text(
                                 if (isIncome) "e.g., Monthly salary, Freelance project"
-                                else "e.g., Pad Thai lunch, BTS Skytrain, Coffee"
+                                else "e.g., Pad Thai & iced tea, BTS Skytrain"
                             )
                         },
                         minLines = 2,
@@ -649,6 +705,9 @@ fun QuickAddSheet(
                                         text = { Text(b.title) },
                                         onClick = {
                                             txLinkedBillId = b.id
+                                            if (txCategoryId == null && b.categoryId != null) {
+                                                txCategoryId = b.categoryId
+                                            }
                                             billDropdownExpanded = false
                                         }
                                     )
@@ -750,6 +809,7 @@ fun QuickAddSheet(
                                     billAmountType,
                                     minAmt,
                                     maxAmt,
+                                    billCategoryId,
                                     billRecurrence,
                                     billCustomIntervalText.toIntOrNull(),
                                     billNotifyEnabled,
@@ -779,6 +839,7 @@ fun QuickAddSheet(
                                     amt,
                                     selectedDate,
                                     if (txType == TransactionType.EXPENSE) txLinkedBillId else null,
+                                    if (txType == TransactionType.EXPENSE) txCategoryId else null,
                                     txDescription
                                 )
                                 onDismiss()
@@ -793,6 +854,26 @@ fun QuickAddSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
         }
+    }
+
+    if (showInlineCategoryDialog) {
+        CategoryEditorDialog(
+            existingCategory = null,
+            existingCount = availableCategories.size,
+            onDismiss = { showInlineCategoryDialog = false },
+            onSave = { _, name, colorHex, defaultRecurrence, defaultCustomDays ->
+                onCreateCategoryInline(name, colorHex, defaultRecurrence, defaultCustomDays) { createdId ->
+                    if (selectedTab == QuickAddTab.BILL) {
+                        billCategoryId = createdId
+                        if (billTitle.isBlank()) billTitle = name
+                        billRecurrence = defaultRecurrence
+                        defaultCustomDays?.let { billCustomIntervalText = it.toString() }
+                    } else if (selectedTab == QuickAddTab.EXPENSE) {
+                        txCategoryId = createdId
+                    }
+                }
+            }
+        )
     }
 
     if (showDatePicker) {
@@ -856,6 +937,60 @@ fun QuickAddSheet(
                 }
             }
         )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CategoryPickerSection(
+    categories: List<CategoryEntity>,
+    selectedCategoryId: Long?,
+    onSelectCategory: (CategoryEntity?) -> Unit,
+    onAddNewCategoryClick: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = "Category",
+            style = MaterialTheme.typography.titleMedium
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            FilterChip(
+                selected = selectedCategoryId == null,
+                onClick = { onSelectCategory(null) },
+                label = { Text("None") }
+            )
+
+            categories.forEach { cat ->
+                FilterChip(
+                    selected = selectedCategoryId == cat.id,
+                    onClick = { onSelectCategory(cat) },
+                    leadingIcon = {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(ColorUtils.parseHexColor(cat.colorHex))
+                        )
+                    },
+                    label = { Text(cat.name) }
+                )
+            }
+
+            AssistChip(
+                onClick = onAddNewCategoryClick,
+                leadingIcon = {
+                    Icon(
+                        Icons.Outlined.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                },
+                label = { Text("New Category") }
+            )
+        }
     }
 }
 

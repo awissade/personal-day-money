@@ -25,10 +25,12 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Payments
+import androidx.compose.material.icons.outlined.SubdirectoryArrowRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -55,6 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.personal.daymoney.data.local.entity.BillEntity
+import com.personal.daymoney.data.local.entity.CategoryEntity
 import com.personal.daymoney.data.local.entity.TransactionEntity
 import com.personal.daymoney.domain.logic.CurrencyFormatter
 import com.personal.daymoney.domain.model.BillAmountType
@@ -63,6 +66,7 @@ import com.personal.daymoney.domain.model.MonthlyMoneySummary
 import com.personal.daymoney.domain.model.QuickAddTab
 import com.personal.daymoney.domain.model.ResolvedBill
 import com.personal.daymoney.domain.model.TransactionType
+import com.personal.daymoney.ui.components.ColorUtils
 import com.personal.daymoney.ui.theme.LocalFinanceColors
 import java.time.LocalDate
 import java.time.Month
@@ -76,12 +80,14 @@ import java.util.Locale
 fun MoneyDashboardScreen(
     summary: MonthlyMoneySummary,
     allBills: List<BillEntity>,
+    allCategories: List<CategoryEntity>,
     currencySymbol: String,
     onPreviousMonth: () -> Unit,
     onNextMonth: () -> Unit,
     onSelectYearMonth: (YearMonth) -> Unit,
     onOpenQuickAdd: (QuickAddTab) -> Unit,
-    onAddExampleBills: () -> Unit,
+    onOpenManageCategories: () -> Unit,
+    onSetCarryoverIntoMonth: (targetMonth: YearMonth, enabled: Boolean, amount: Double) -> Unit,
     onMarkBillPaidClick: (ResolvedBill) -> Unit,
     onMarkBillUnpaidClick: (ResolvedBill) -> Unit,
     onEditBillClick: (ResolvedBill) -> Unit,
@@ -89,10 +95,13 @@ fun MoneyDashboardScreen(
 ) {
     val financeColors = LocalFinanceColors.current
     val monthFormatter = remember { DateTimeFormatter.ofPattern("MMMM yyyy") }
+    val shortMonthFormatter = remember { DateTimeFormatter.ofPattern("MMM yyyy") }
     val dayShortFormatter = remember { DateTimeFormatter.ofPattern("dd MMM") }
     var showMonthYearPicker by remember { mutableStateOf(false) }
 
     val billTitleById = remember(allBills) { allBills.associate { it.id to it.title } }
+    val categoryById = remember(allCategories) { allCategories.associateBy { it.id } }
+    val prevMonthLabel = summary.yearMonth.minusMonths(1).format(shortMonthFormatter)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -129,7 +138,75 @@ fun MoneyDashboardScreen(
             }
         }
 
-        // Hero Net Balance + Total Income / Total Expenses Card
+        // Explicit Carryover Toggle Banner ("Rest from Previous Month")
+        if (summary.previousMonthRemaining > 0.0 || summary.carryoverEnabled) {
+            item(key = "carryover_banner") {
+                val carryAmount = if (summary.carryoverEnabled) {
+                    summary.carryoverIn
+                } else {
+                    summary.previousMonthRemaining
+                }
+                if (summary.carryoverEnabled) {
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    Icons.Outlined.CheckCircle,
+                                    contentDescription = null,
+                                    tint = ColorUtils.parseHexColor("#0284C7"),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Carryover from $prevMonthLabel: +${CurrencyFormatter.format(carryAmount, currencySymbol)}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            TextButton(
+                                onClick = {
+                                    onSetCarryoverIntoMonth(summary.yearMonth, false, 0.0)
+                                }
+                            ) {
+                                Text("Remove")
+                            }
+                        }
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = {
+                            onSetCarryoverIntoMonth(summary.yearMonth, true, carryAmount)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            Icons.Outlined.SubdirectoryArrowRight,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Carry over ${CurrencyFormatter.format(carryAmount, currencySymbol)} from $prevMonthLabel")
+                    }
+                }
+            }
+        }
+
+        // Hero Net Balance + Total Available / Income / Expenses Card
         item(key = "hero_balance_card") {
             Card(
                 shape = RoundedCornerShape(22.dp),
@@ -144,21 +221,43 @@ fun MoneyDashboardScreen(
                         .padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = "Net Balance",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                        )
-                        Text(
-                            text = CurrencyFormatter.format(
-                                amount = summary.netBalance,
-                                currency = currencySymbol,
-                                showPlusForPositive = summary.netBalance > 0
-                            ),
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "Remaining Net Balance",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                            )
+                            Text(
+                                text = CurrencyFormatter.format(
+                                    amount = summary.netBalance,
+                                    currency = currencySymbol,
+                                    showPlusForPositive = summary.netBalance > 0
+                                ),
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+
+                        if (summary.carryoverEnabled) {
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    text = "Total Available",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                )
+                                Text(
+                                    text = CurrencyFormatter.format(summary.totalAvailable, currencySymbol),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                        }
                     }
 
                     Row(
@@ -183,7 +282,7 @@ fun MoneyDashboardScreen(
                                         modifier = Modifier.size(15.dp)
                                     )
                                     Text(
-                                        text = "Total Income",
+                                        text = "New Income",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -297,11 +396,12 @@ fun MoneyDashboardScreen(
             }
         }
 
-        // Quick Add Row
+        // Quick Add & Categories Row
         item(key = "quick_actions_row") {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 AssistChip(
                     onClick = { onOpenQuickAdd(QuickAddTab.INCOME) },
@@ -318,10 +418,15 @@ fun MoneyDashboardScreen(
                     leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp)) },
                     label = { Text("Bill") }
                 )
+                AssistChip(
+                    onClick = onOpenManageCategories,
+                    leadingIcon = { Icon(Icons.Outlined.Category, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    label = { Text("Categories (${allCategories.size})") }
+                )
             }
         }
 
-        // Linked Bills in Selected Month
+        // Linked Bills in Selected Month (Starts clean on fresh installs — no hardcoded bills)
         item(key = "section_monthly_bills") {
             Text(
                 text = "Linked Bills This Month",
@@ -347,7 +452,7 @@ fun MoneyDashboardScreen(
                             style = MaterialTheme.typography.titleMedium
                         )
                         Text(
-                            text = "Add Fixed or Range recurring bills (linked directly to your calendar due dates), or load starter examples.",
+                            text = "Add your own Fixed or Range bills linked directly to your calendar dates and custom categories.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -355,10 +460,8 @@ fun MoneyDashboardScreen(
                             Button(onClick = { onOpenQuickAdd(QuickAddTab.BILL) }) {
                                 Text("Add Bill")
                             }
-                            if (allBills.isEmpty()) {
-                                FilledTonalButton(onClick = onAddExampleBills) {
-                                    Text("Add Rent & Electricity")
-                                }
+                            OutlinedButton(onClick = onOpenManageCategories) {
+                                Text("Manage Categories")
                             }
                         }
                     }
@@ -403,6 +506,27 @@ fun MoneyDashboardScreen(
                                     text = bill.title,
                                     style = MaterialTheme.typography.titleMedium
                                 )
+                                if (bill.categoryName != null) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(ColorUtils.parseHexColor(bill.categoryColorHex))
+                                        )
+                                        Text(
+                                            text = bill.categoryName,
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                    }
+                                }
                             }
 
                             Text(
@@ -429,7 +553,7 @@ fun MoneyDashboardScreen(
             }
         }
 
-        // Recent Transactions Section
+        // Recent Transactions Section (with Category chip & Balance Left snapshot)
         item(key = "section_recent_transactions") {
             Text(
                 text = "Recent Transactions (${summary.transactionsForMonth.size})",
@@ -456,7 +580,7 @@ fun MoneyDashboardScreen(
                             style = MaterialTheme.typography.titleMedium
                         )
                         Text(
-                            text = "Record income or expenses with your own custom notes, or mark a bill paid.",
+                            text = "Record income or categorized expenses with your custom notes, or mark a bill paid.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -471,6 +595,7 @@ fun MoneyDashboardScreen(
                 val isIncome = tx.type == TransactionType.INCOME
                 val txDate = LocalDate.ofEpochDay(tx.dateEpochDay)
                 val linkedBillName = tx.linkedBillId?.let { billTitleById[it] }
+                val category = tx.categoryId?.let { categoryById[it] }
 
                 Card(
                     shape = RoundedCornerShape(15.dp),
@@ -502,13 +627,22 @@ fun MoneyDashboardScreen(
                                     ),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    imageVector = if (isIncome) Icons.Outlined.ArrowDownward
-                                    else Icons.Outlined.ArrowUpward,
-                                    contentDescription = null,
-                                    tint = if (isIncome) financeColors.income else financeColors.expense,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                                if (!isIncome && category != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .clip(CircleShape)
+                                            .background(ColorUtils.parseHexColor(category.colorHex))
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = if (isIncome) Icons.Outlined.ArrowDownward
+                                        else Icons.Outlined.ArrowUpward,
+                                        contentDescription = null,
+                                        tint = if (isIncome) financeColors.income else financeColors.expense,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
 
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -518,13 +652,13 @@ fun MoneyDashboardScreen(
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                val subtitle = if (linkedBillName != null) {
-                                    "${txDate.format(dayShortFormatter)} • Linked: $linkedBillName"
-                                } else {
-                                    txDate.format(dayShortFormatter)
+                                val metaParts = buildList {
+                                    add(txDate.format(dayShortFormatter))
+                                    if (category != null) add(category.name)
+                                    if (linkedBillName != null) add("Bill: $linkedBillName")
                                 }
                                 Text(
-                                    text = subtitle,
+                                    text = metaParts.joinToString(" • "),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -533,16 +667,25 @@ fun MoneyDashboardScreen(
 
                         Spacer(modifier = Modifier.width(8.dp))
 
-                        Text(
-                            text = CurrencyFormatter.format(
-                                amount = if (isIncome) tx.amount else -tx.amount,
-                                currency = currencySymbol,
-                                showPlusForPositive = true
-                            ),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isIncome) financeColors.income else financeColors.expense
-                        )
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = CurrencyFormatter.format(
+                                    amount = if (isIncome) tx.amount else -tx.amount,
+                                    currency = currencySymbol,
+                                    showPlusForPositive = true
+                                ),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isIncome) financeColors.income else financeColors.expense
+                            )
+                            if (tx.balanceAfter != null) {
+                                Text(
+                                    text = "Left: ${CurrencyFormatter.format(tx.balanceAfter, currencySymbol)}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                 }
             }

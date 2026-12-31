@@ -14,11 +14,18 @@ import com.personal.daymoney.domain.model.TransactionType
             parentColumns = ["id"],
             childColumns = ["linkedBillId"],
             onDelete = ForeignKey.SET_NULL
+        ),
+        ForeignKey(
+            entity = CategoryEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["categoryId"],
+            onDelete = ForeignKey.SET_NULL
         )
     ],
     indices = [
         Index(value = ["dateEpochDay"]),
-        Index(value = ["linkedBillId"])
+        Index(value = ["linkedBillId"]),
+        Index(value = ["categoryId"])
     ]
 )
 data class TransactionEntity(
@@ -28,6 +35,8 @@ data class TransactionEntity(
     val amount: Double,
     val dateEpochDay: Long,
     val linkedBillId: Long? = null,
+    val categoryId: Long? = null,
     val description: String,
+    val balanceAfter: Double? = null,
     val createdAt: Long = System.currentTimeMillis()
 )

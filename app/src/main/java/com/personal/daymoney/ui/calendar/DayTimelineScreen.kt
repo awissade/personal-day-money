@@ -344,15 +344,24 @@ fun DayTimelineScreen(
                                     )
                                 }
                             }
-                            Text(
-                                text = CurrencyFormatter.format(
-                                    amount = if (isIncome) tx.amount else -tx.amount,
-                                    currency = currencySymbol,
-                                    showPlusForPositive = true
-                                ),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = if (isIncome) financeColors.income else financeColors.expense
-                            )
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    text = CurrencyFormatter.format(
+                                        amount = if (isIncome) tx.amount else -tx.amount,
+                                        currency = currencySymbol,
+                                        showPlusForPositive = true
+                                    ),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = if (isIncome) financeColors.income else financeColors.expense
+                                )
+                                if (tx.balanceAfter != null) {
+                                    Text(
+                                        text = "Left: ${CurrencyFormatter.format(tx.balanceAfter, currencySymbol)}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
                         }
                     }
                 }

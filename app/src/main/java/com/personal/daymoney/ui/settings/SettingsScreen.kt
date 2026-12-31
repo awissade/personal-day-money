@@ -53,6 +53,7 @@ import com.personal.daymoney.notifications.NotificationHelper
 @Composable
 fun SettingsScreen(
     preferences: AppPreferences,
+    onOpenManageCategories: () -> Unit,
     onThemeModeChanged: (ThemeMode) -> Unit,
     onCurrencyChanged: (String) -> Unit,
     onGlobalNotificationsChanged: (Boolean) -> Unit,
@@ -373,7 +374,32 @@ fun SettingsScreen(
             }
         }
 
-        // 4. Offline Privacy Guarantee Card
+        // 4. Custom Categories Management Shortcut
+        Card(
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("Custom Spending Categories", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = "Create, recolor, edit, or delete reusable categories for Bills, Expenses, and Monthly Donut Stats.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(onClick = onOpenManageCategories) {
+                    Text("Manage Categories")
+                }
+            }
+        }
+
+        // 5. Offline Privacy Guarantee Card
         Card(
             shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(
@@ -386,11 +412,11 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = "100% Offline & Private • v1.0.0",
+                    text = "100% Offline & Private • v1.1.0",
                     style = MaterialTheme.typography.titleMedium
                 )
                 Text(
-                    text = "All calendar tasks, bills, and money transactions stay strictly on your Samsung phone in a local Room SQLite database. Zero internet permission, zero cloud sync, zero ads.",
+                    text = "All calendar tasks, custom categories, bills, and money transactions stay strictly on your Samsung phone in a local Room SQLite database. Zero internet permission, zero cloud sync, zero ads.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
