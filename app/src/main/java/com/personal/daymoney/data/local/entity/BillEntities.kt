@@ -10,7 +10,18 @@ import com.personal.daymoney.domain.model.RepeatRule
 
 @Entity(
     tableName = "bills",
-    indices = [Index(value = ["anchorDueDateEpochDay"])]
+    foreignKeys = [
+        ForeignKey(
+            entity = CategoryEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["categoryId"],
+            onDelete = ForeignKey.SET_NULL
+        )
+    ],
+    indices = [
+        Index(value = ["anchorDueDateEpochDay"]),
+        Index(value = ["categoryId"])
+    ]
 )
 data class BillEntity(
     @PrimaryKey(autoGenerate = true)
@@ -24,6 +35,7 @@ data class BillEntity(
     val amountMax: Double,
     val actualPaid: Double? = null,
     val status: BillStatus = BillStatus.PENDING,
+    val categoryId: Long? = null,
     val recurrenceRule: RepeatRule = RepeatRule.MONTHLY,
     val customIntervalDays: Int? = null,
     val notifyEnabled: Boolean = true,

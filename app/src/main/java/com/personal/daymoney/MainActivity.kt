@@ -11,10 +11,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.PieChart
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
@@ -43,17 +45,20 @@ import com.personal.daymoney.domain.model.ResolvedBill
 import com.personal.daymoney.ui.DayMoneyViewModel
 import com.personal.daymoney.ui.calendar.DayTimelineScreen
 import com.personal.daymoney.ui.calendar.MonthCalendarScreen
+import com.personal.daymoney.ui.categories.ManageCategoriesSheet
 import com.personal.daymoney.ui.money.MoneyDashboardScreen
 import com.personal.daymoney.ui.quickadd.MarkBillPaidDialog
 import com.personal.daymoney.ui.quickadd.QuickAddEditTarget
 import com.personal.daymoney.ui.quickadd.QuickAddSheet
 import com.personal.daymoney.ui.settings.SettingsScreen
+import com.personal.daymoney.ui.stats.StatsScreen
 import com.personal.daymoney.ui.theme.DayMoneyTheme
 import kotlinx.coroutines.launch
 
 private enum class MainDestination(val label: String) {
     CALENDAR("Calendar"),
     MONEY("Money"),
+    STATS("Stats"),
     SETTINGS("Settings")
 }
 
@@ -82,13 +87,16 @@ private fun PersonalDayMoneyRoot(vm: DayMoneyViewModel) {
     val dayBills by vm.dayBills.collectAsStateWithLifecycle()
     val dayTransactions by vm.dayTransactions.collectAsStateWithLifecycle()
     val moneySummary by vm.monthlyMoneySummary.collectAsStateWithLifecycle()
+    val monthlyStatsList by vm.monthlyCircleStatsList.collectAsStateWithLifecycle()
     val allBills by vm.allBills.collectAsStateWithLifecycle()
+    val allCategories by vm.allCategories.collectAsStateWithLifecycle()
 
     var currentTab by rememberSaveable { mutableStateOf(MainDestination.CALENDAR) }
     var isDayDetailOpen by rememberSaveable { mutableStateOf(false) }
 
     var quickAddTarget by remember { mutableStateOf<QuickAddEditTarget?>(null) }
     var billPendingPaymentPrompt by remember { mutableStateOf<ResolvedBill?>(null) }
+    var showManageCategoriesSheet by remember { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
@@ -99,10 +107,8 @@ private fun PersonalDayMoneyRoot(vm: DayMoneyViewModel) {
 
     val handleMarkBillPaidAction: (ResolvedBill) -> Unit = { bill ->
         if (bill.amountType == BillAmountType.RANGE) {
-            // Prompt exact paid amount for RANGE bills per spec
             billPendingPaymentPrompt = bill
         } else {
-            // One-tap instant Mark Paid for FIXED bills + Undo snackbar
             vm.markBillPaid(
                 resolvedBill = bill,
                 actualPaidAmount = bill.amountMin,
@@ -158,6 +164,21 @@ private fun PersonalDayMoneyRoot(vm: DayMoneyViewModel) {
                         label = { Text("Money") }
                     )
                     NavigationBarItem(
+                        selected = currentTab == MainDestination.STATS,
+                        onClick = { currentTab = MainDestination.STATS },
+                        icon = {
+                            Icon(
+                                imageVector = if (currentTab == MainDestination.STATS) {
+                                    Icons.Filled.PieChart
+                                } else {
+                                    Icons.Outlined.PieChart
+                                },
+                                contentDescription = "Stats"
+                            )
+                        },
+                        label = { Text("Stats") }
+                    )
+                    NavigationBarItem(
                         selected = currentTab == MainDestination.SETTINGS,
                         onClick = { currentTab = MainDestination.SETTINGS },
                         icon = {
@@ -178,10 +199,10 @@ private fun PersonalDayMoneyRoot(vm: DayMoneyViewModel) {
                 if (currentTab != MainDestination.SETTINGS) {
                     ExtendedFloatingActionButton(
                         onClick = {
-                            val defaultTab = if (currentTab == MainDestination.MONEY) {
-                                QuickAddTab.EXPENSE
-                            } else {
-                                QuickAddTab.TASK
+                            val defaultTab = when (currentTab) {
+                                MainDestination.CALENDAR -> QuickAddTab.TASK
+                                MainDestination.MONEY, MainDestination.STATS -> QuickAddTab.EXPENSE
+                                MainDestination.SETTINGS -> QuickAddTab.TASK
                             }
                             quickAddTarget = QuickAddEditTarget.CreateNew(
                                 initialTab = defaultTab,
@@ -209,9 +230,7 @@ private fun PersonalDayMoneyRoot(vm: DayMoneyViewModel) {
                                 currencySymbol = preferences.currencySymbol,
                                 onPreviousMonth = vm::previousCalendarMonth,
                                 onNextMonth = vm::nextCalendarMonth,
-                                onJumpToToday = {
-                                    vm.jumpToToday()
-                                },
+                                onJumpToToday = vm::jumpToToday,
                                 onDayClick = { clickedDate ->
                                     vm.selectDate(clickedDate)
                                     isDayDetailOpen = true
@@ -257,6 +276,7 @@ private fun PersonalDayMoneyRoot(vm: DayMoneyViewModel) {
                         MoneyDashboardScreen(
                             summary = moneySummary,
                             allBills = allBills,
+                            allCategories = allCategories,
                             currencySymbol = preferences.currencySymbol,
                             onPreviousMonth = vm::previousMoneyMonth,
                             onNextMonth = vm::nextMoneyMonth,
@@ -272,7 +292,8 @@ private fun PersonalDayMoneyRoot(vm: DayMoneyViewModel) {
                                     defaultDate = targetDate
                                 )
                             },
-                            onAddExampleBills = vm::addStarterExampleBills,
+                            onOpenManageCategories = { showManageCategoriesSheet = true },
+                            onSetCarryoverIntoMonth = vm::setCarryoverIntoMonth,
                             onMarkBillPaidClick = handleMarkBillPaidAction,
                             onMarkBillUnpaidClick = vm::markBillUnpaid,
                             onEditBillClick = { resolvedBill ->
@@ -287,9 +308,19 @@ private fun PersonalDayMoneyRoot(vm: DayMoneyViewModel) {
                         )
                     }
 
+                    MainDestination.STATS -> {
+                        StatsScreen(
+                            monthlyStatsList = monthlyStatsList,
+                            currencySymbol = preferences.currencySymbol,
+                            onOpenManageCategories = { showManageCategoriesSheet = true },
+                            onSetCarryoverIntoMonth = vm::setCarryoverIntoMonth
+                        )
+                    }
+
                     MainDestination.SETTINGS -> {
                         SettingsScreen(
                             preferences = preferences,
+                            onOpenManageCategories = { showManageCategoriesSheet = true },
                             onThemeModeChanged = vm::setThemeMode,
                             onCurrencyChanged = vm::setCurrencySymbol,
                             onGlobalNotificationsChanged = vm::setGlobalNotificationsEnabled,
@@ -308,7 +339,18 @@ private fun PersonalDayMoneyRoot(vm: DayMoneyViewModel) {
                 target = activeTarget,
                 preferences = preferences,
                 availableBills = allBills,
+                availableCategories = allCategories,
                 onDismiss = { quickAddTarget = null },
+                onCreateCategoryInline = { name, colorHex, defaultRecurrence, defaultCustomDays, onCreatedId ->
+                    vm.saveCategory(
+                        existingId = 0L,
+                        name = name,
+                        colorHex = colorHex,
+                        defaultRecurrence = defaultRecurrence,
+                        defaultCustomIntervalDays = defaultCustomDays,
+                        onSavedId = onCreatedId
+                    )
+                },
                 onSaveTask = { existingId, title, date, startTime, duration, desc, repeat, customDays, notify, leadMins, isDone ->
                     vm.saveTask(
                         existingId = existingId,
@@ -325,7 +367,7 @@ private fun PersonalDayMoneyRoot(vm: DayMoneyViewModel) {
                     )
                 },
                 onDeleteTask = vm::deleteTask,
-                onSaveBill = { existingBill, title, desc, dueDate, dueDay, amtType, minAmt, maxAmt, rec, customDays, notify, daysBefore ->
+                onSaveBill = { existingBill, title, desc, dueDate, dueDay, amtType, minAmt, maxAmt, catId, rec, customDays, notify, daysBefore ->
                     vm.saveBill(
                         existingBill = existingBill,
                         title = title,
@@ -335,6 +377,7 @@ private fun PersonalDayMoneyRoot(vm: DayMoneyViewModel) {
                         amountType = amtType,
                         amountMin = minAmt,
                         amountMax = maxAmt,
+                        categoryId = catId,
                         recurrenceRule = rec,
                         customIntervalDays = customDays,
                         notifyEnabled = notify,
@@ -342,17 +385,35 @@ private fun PersonalDayMoneyRoot(vm: DayMoneyViewModel) {
                     )
                 },
                 onDeleteBill = vm::deleteBill,
-                onSaveTransaction = { existingId, type, amount, date, linkedBillId, desc ->
+                onSaveTransaction = { existingId, type, amount, date, linkedBillId, catId, desc ->
                     vm.saveTransaction(
                         existingId = existingId,
                         type = type,
                         amount = amount,
                         date = date,
                         linkedBillId = linkedBillId,
+                        categoryId = catId,
                         description = desc
                     )
                 },
                 onDeleteTransaction = vm::deleteTransaction
+            )
+        }
+
+        if (showManageCategoriesSheet) {
+            ManageCategoriesSheet(
+                categories = allCategories,
+                onDismiss = { showManageCategoriesSheet = false },
+                onSaveCategory = { existingId, name, colorHex, defaultRecurrence, customDays ->
+                    vm.saveCategory(
+                        existingId = existingId,
+                        name = name,
+                        colorHex = colorHex,
+                        defaultRecurrence = defaultRecurrence,
+                        defaultCustomIntervalDays = customDays
+                    )
+                },
+                onDeleteCategory = vm::deleteCategory
             )
         }
 

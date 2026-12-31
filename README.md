@@ -16,9 +16,13 @@ It unifies two tightly linked apps into one clean Material 3 interface:
   - Support for multiple tasks per day with start time, optional duration, notes, per-day completion checkbox, repeat rules (`none`, `daily`, `weekly`, `monthly`, `custom`), and per-task notifications.
 - **Unified Quick Add Sheet:**
   - One-tap modal bottom sheet to add or edit a **Task**, **Bill**, **Income**, or **Expense**.
-- **Linked Bills (`FIXED` & `RANGE`) & Money Dashboard:**
-  - Supports fixed recurring bills (e.g., *Room Rent: `4,000 THB` on the 23rd*) and variable range bills (e.g., *Electricity: `220 – 1,000 THB` monthly*).
-  - Monthly/Yearly filterable dashboard displaying **Total Income**, **Total Expenses**, **Net Balance**, **Pending Bills Range** (e.g., `4,220 – 5,000 THB`), **Paid Bills**, and **Recent Transactions** with custom user notes.
+- **Custom Categories (Full CRUD, No Budget Caps):**
+  - Fresh installs start 100% clean with zero pre-seeded bills. Create reusable categories (`Food`, `Room Rent`, `Electricity`, `Internet`, etc.) with distinct chart colors and optional default recurrence (`Once` by default, or `Monthly`/`Weekly`/`Daily`/`Custom`), selectable or creatable inline inside Quick Add.
+- **Linked Bills (`FIXED` & `RANGE`), Balance Snapshots & Monthly Carryover:**
+  - Supports fixed and variable range recurring bills, recording the exact **`balanceAfter`** left right after every payment (recalculated automatically if earlier entries change).
+  - Explicit per-month **Carryover ("Rest from Previous Month")** option adding previous month's remaining balance into the next month's Total Available (`New Income + Carryover`).
+- **4th Bottom Tab — `Stats` (Interactive Monthly Donut Dashboard):**
+  - Vertically scrollable month-by-month Custom Compose `Canvas` donut charts showing **Total Available** (`Remaining Income` in green + `Carryover` in distinct sky-blue + proportional colored spending category arcs) with a clean compact legend and tap-to-inspect transaction breakdown.
 - **Full Customization & Offline Privacy:**
   - **Theme Switcher:** `Dark Mode`, `Light Mode`, or `Follow System` (instant apply).
   - **Custom Currency:** Defaults to `THB (฿)` on first launch; type any currency code or symbol (`THB`, `USD`, `MAD`, `฿`, `$`) in Settings.

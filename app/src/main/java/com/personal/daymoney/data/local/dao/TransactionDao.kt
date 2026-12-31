@@ -31,6 +31,21 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions ORDER BY dateEpochDay DESC, createdAt DESC, id DESC")
     fun observeAllTransactions(): Flow<List<TransactionEntity>>
 
+    @Query(
+        """
+        SELECT * FROM transactions
+        WHERE dateEpochDay BETWEEN :startEpochDay AND :endEpochDay
+        ORDER BY dateEpochDay ASC,
+                 CASE WHEN type = 'INCOME' THEN 0 ELSE 1 END ASC,
+                 createdAt ASC,
+                 id ASC
+        """
+    )
+    suspend fun getTransactionsInRangeChronologicalOnce(
+        startEpochDay: Long,
+        endEpochDay: Long
+    ): List<TransactionEntity>
+
     @Query("SELECT * FROM transactions WHERE id = :id LIMIT 1")
     suspend fun getTransactionById(id: Long): TransactionEntity?
 
@@ -39,6 +54,9 @@ interface TransactionDao {
 
     @Update
     suspend fun updateTransaction(transaction: TransactionEntity)
+
+    @Update
+    suspend fun updateTransactions(transactions: List<TransactionEntity>)
 
     @Query("DELETE FROM transactions WHERE id = :id")
     suspend fun deleteTransactionById(id: Long)

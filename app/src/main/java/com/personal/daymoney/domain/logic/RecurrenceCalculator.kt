@@ -2,6 +2,7 @@ package com.personal.daymoney.domain.logic
 
 import com.personal.daymoney.data.local.entity.BillEntity
 import com.personal.daymoney.data.local.entity.BillOccurrenceEntity
+import com.personal.daymoney.data.local.entity.CategoryEntity
 import com.personal.daymoney.data.local.entity.TaskCompletionEntity
 import com.personal.daymoney.data.local.entity.TaskEntity
 import com.personal.daymoney.domain.model.BillStatus
@@ -41,7 +42,8 @@ object RecurrenceCalculator {
                     val desiredDay = (preferredDayOfMonth ?: anchorDate.dayOfMonth).coerceIn(1, 31)
                     val clampedDay = minOf(desiredDay, targetMonth.lengthOfMonth())
                     val occurrenceInMonth = targetMonth.atDay(clampedDay)
-                    targetDate == occurrenceInMonth && !targetDate.isBefore(anchorDate.withDayOfMonth(minOf(desiredDay, anchorMonth.lengthOfMonth())))
+                    targetDate == occurrenceInMonth &&
+                        !targetDate.isBefore(anchorDate.withDayOfMonth(minOf(desiredDay, anchorMonth.lengthOfMonth())))
                 }
             }
             RepeatRule.CUSTOM -> {
@@ -113,7 +115,8 @@ object RecurrenceCalculator {
     fun resolveBillsForDate(
         date: LocalDate,
         bills: List<BillEntity>,
-        occurrencesByBillAndDate: Map<Pair<Long, Long>, BillOccurrenceEntity>
+        occurrencesByBillAndDate: Map<Pair<Long, Long>, BillOccurrenceEntity>,
+        categoriesById: Map<Long, CategoryEntity> = emptyMap()
     ): List<ResolvedBill> {
         val epochDay = date.toEpochDay()
         return bills
@@ -124,6 +127,7 @@ object RecurrenceCalculator {
                     ?: if (bill.recurrenceRule == RepeatRule.NONE) bill.status else BillStatus.PENDING
                 val actualPaid = occ?.actualPaid
                     ?: if (bill.recurrenceRule == RepeatRule.NONE && bill.status == BillStatus.PAID) bill.actualPaid else null
+                val category = bill.categoryId?.let { categoriesById[it] }
                 ResolvedBill(
                     billId = bill.id,
                     occurrenceId = occ?.id,
@@ -137,6 +141,9 @@ object RecurrenceCalculator {
                     status = status,
                     paidDate = occ?.paidDateEpochDay?.let { LocalDate.ofEpochDay(it) },
                     linkedTransactionId = occ?.linkedTransactionId,
+                    categoryId = category?.id ?: bill.categoryId,
+                    categoryName = category?.name,
+                    categoryColorHex = category?.colorHex,
                     recurrenceRule = bill.recurrenceRule,
                     customIntervalDays = bill.customIntervalDays,
                     notifyEnabled = bill.notifyEnabled,
@@ -150,7 +157,8 @@ object RecurrenceCalculator {
     fun resolveBillsForMonth(
         yearMonth: YearMonth,
         bills: List<BillEntity>,
-        occurrencesInMonth: List<BillOccurrenceEntity>
+        occurrencesInMonth: List<BillOccurrenceEntity>,
+        categoriesById: Map<Long, CategoryEntity> = emptyMap()
     ): List<ResolvedBill> {
         val occMap = occurrencesInMonth.associateBy { it.billId to it.dueDateEpochDay }
         val result = mutableListOf<ResolvedBill>()
@@ -158,22 +166,8 @@ object RecurrenceCalculator {
         val totalDays = yearMonth.lengthOfMonth()
         for (offset in 0 until totalDays) {
             val day = firstDay.plusDays(offset.toLong())
-            result.addAll(resolveBillsForDate(day, bills, occMap))
+            result.addAll(resolveBillsForDate(day, bills, occMap, categoriesById))
         }
         return result.sortedWith(compareBy<ResolvedBill> { it.dueDate }.thenBy { it.billId })
-    }
-
-    fun nextOccurrenceOnOrAfter(
-        task: TaskEntity,
-        fromDate: LocalDate,
-        searchHorizonDays: Int = 370
-    ): LocalDate? {
-        for (offset in 0..searchHorizonDays) {
-            val candidate = fromDate.plusDays(offset.toLong())
-            if (taskOccursOnDate(task, candidate)) {
-                return candidate
-            }
-        }
-        return null
     }
 }

@@ -15,17 +15,24 @@ object MonthlyMoneyAggregator {
     fun aggregate(
         yearMonth: YearMonth,
         billsForMonth: List<ResolvedBill>,
-        transactionsForMonth: List<TransactionEntity>
+        transactionsForMonth: List<TransactionEntity>,
+        carryoverIn: Double = 0.0,
+        carryoverEnabled: Boolean = false,
+        previousMonthRemaining: Double = 0.0,
+        nextMonthCarryoverEnabled: Boolean = false
     ): MonthlyMoneySummary {
         val totalIncome = transactionsForMonth
             .filter { it.type == TransactionType.INCOME }
             .sumOf { it.amount }
 
+        val effectiveCarryover = if (carryoverEnabled) carryoverIn.coerceAtLeast(0.0) else 0.0
+        val totalAvailable = totalIncome + effectiveCarryover
+
         val totalExpenses = transactionsForMonth
             .filter { it.type == TransactionType.EXPENSE }
             .sumOf { it.amount }
 
-        val netBalance = totalIncome - totalExpenses
+        val netBalance = totalAvailable - totalExpenses
 
         val pendingBills = billsForMonth.filter { it.status == BillStatus.PENDING }
         val paidBills = billsForMonth.filter { it.status == BillStatus.PAID }
@@ -51,6 +58,11 @@ object MonthlyMoneyAggregator {
         return MonthlyMoneySummary(
             yearMonth = yearMonth,
             totalIncome = totalIncome,
+            carryoverIn = effectiveCarryover,
+            carryoverEnabled = carryoverEnabled && effectiveCarryover > 0.0,
+            previousMonthRemaining = previousMonthRemaining.coerceAtLeast(0.0),
+            nextMonthCarryoverEnabled = nextMonthCarryoverEnabled,
+            totalAvailable = totalAvailable,
             totalExpenses = totalExpenses,
             netBalance = netBalance,
             pendingBillsMin = pendingMin,
